@@ -6,6 +6,7 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "fastapi>=0.165.0",
     "loguru>=0.7.3",
+    "pipecat-ai-small-webrtc-prebuilt>=2.5.0",
     "pipecat-ai[elevenlabs,google,runner,silero,webrtc]>=1.17.0",
     "python-dotenv>=1.2.4",
     "uvicorn[standard]>=0.54.0",
