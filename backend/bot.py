@@ -1,3 +1,5 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import os
 import aiohttp
 from dotenv import load_dotenv
@@ -60,8 +62,8 @@ async def run_bot(runner_args, session):
 
     llm = GoogleLLMService(
         api_key=os.environ["GOOGLE_API_KEY"],
-        model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-        system_instruction=SYSTEM_PROMPT,
+        model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+        system_instruction=SYSTEM_PROMPT + "\nMANDATORY BOOKING RULES:\n\n1. Never invent patient names or phone numbers.\n2. Explicitly ask for the patient's full name.\n3. Collect the reason for the appointment.\n4. Ask for the preferred doctor, date and time.\n5. Always check availability before offering slots.\n6. Offer at most three available slots initially.\n7. Ask for the patient's phone number.\n8. Call book_appointment with phone_confirmed=false\n   and booking_confirmed=false.\n9. Read the phone number back digit by digit.\n10. Wait for the caller to confirm the phone number.\n11. Call book_appointment with phone_confirmed=true\n    and booking_confirmed=false.\n12. Summarize the patient name, doctor, date, time\n    and reason for the appointment.\n13. Ask for explicit final booking approval.\n14. Only after approval, call book_appointment with\n    phone_confirmed=true and booking_confirmed=true.\n15. Never claim success unless the tool returns success=true.\n16. Announce the appointment ID after successful booking.\n17. Follow all instructions returned by backend tools.\n18. Ask one question at a time.\n19. Speak naturally, concisely and professionally.\n20. Never provide medical diagnoses.\n21. For medical emergencies, recommend urgent medical care.\n\nUse the supplied current clinic date and time to interpret\ntoday, tomorrow, weekdays and relative dates.\n" + "\nCurrent clinic date and time (IST): " + datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(),
     )
 
     tts = ElevenLabsTTSService(

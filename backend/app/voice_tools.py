@@ -48,7 +48,7 @@ def build_tools_schema() -> ToolsSchema:
             ),
             FunctionSchema(
                 name="book_appointment",
-                description="Book an appointment. Needs a confirmed phone number.",
+                description="Book only with a caller-provided name, confirmed phone number and explicit final appointment approval.",
                 properties={
                     "patient_name": {"type": "string", "description": "Patient's full name."},
                     "patient_phone": _PHONE,
@@ -57,8 +57,12 @@ def build_tools_schema() -> ToolsSchema:
                     "time": {"type": "string", "description": "24-hour time HH:MM, e.g. 14:30."},
                     "reason": {"type": "string", "description": "Short reason for the visit."},
                     "phone_confirmed": _CONFIRMED,
+                    "booking_confirmed": {
+                        "type": "boolean",
+                        "description": "True only after the caller approves the complete appointment summary."
+                    },
                 },
-                required=["patient_name", "patient_phone", "doctor", "date", "time", "phone_confirmed"],
+                required=["patient_name", "patient_phone", "doctor", "date", "time", "phone_confirmed", "booking_confirmed"],
             ),
             FunctionSchema(
                 name="find_appointments",
@@ -124,12 +128,15 @@ class Toolbox:
     def __init__(self):
         self.user_turns = 0
         self.last_user_text = ""
+        self.user_history = []
+        self._booking_pending = {}
         self._pending: dict[tuple, int] = {}  # (action, phone) -> turn when read-back was requested
         self._ok: set[tuple] = set()          # confirmed (action, phone)
 
     def hear(self, text: str) -> None:
         self.user_turns += 1
         self.last_user_text = text or ""
+        self.user_history.append(self.last_user_text)
 
     # ---- phone confirmation gate -------------------------------------
     def _gate(self, action: str, phone_raw: str, confirmed) -> dict | None:
@@ -176,13 +183,63 @@ class Toolbox:
 
     async def book_appointment(self, a: dict) -> dict:
         phone = a.get("patient_phone", "")
+        name = (a.get("patient_name") or "").strip()
+
+        def normalize(value):
+            return " ".join(re.findall(r"\w+", value.casefold()))
+
+        spoken_name = normalize(name)
+
+        if not spoken_name or not any(
+            f" {spoken_name} " in f" {normalize(turn)} "
+            for turn in self.user_history
+        ):
+            return {
+                "success": False,
+                "error": "Patient name has not been provided by the caller.",
+                "instruction": "Ask the caller for their full name. Never invent a name."
+            }
+
         blocked = self._gate("book", phone, a.get("phone_confirmed"))
         if blocked:
             return blocked
+        signature = (
+            normalize(name),
+            appt._clean_phone(phone),
+            a.get("doctor", "").strip().casefold(),
+            a.get("date", ""),
+            a.get("time", ""),
+            a.get("reason", "").strip().casefold(),
+        )
+
+        started = self._booking_pending.get(signature)
+
+        if (
+            started is None
+            or self.user_turns <= started
+            or not _affirms(self.last_user_text)
+            or a.get("booking_confirmed") is not True
+        ):
+            self._booking_pending = {
+                signature: self.user_turns
+            }
+            return {
+                "success": False,
+                "booking_confirmation_required": True,
+                "instruction": (
+                    "Read back the patient name, doctor, date, time and reason. "
+                    "Ask whether to confirm the appointment. Wait for a new "
+                    "affirmative reply before calling with booking_confirmed=true."
+                ),
+            }
+
         result = await appt.book_appointment(
-            a.get("patient_name", ""), phone, a.get("doctor", ""),
+            name, phone, a.get("doctor", ""),
             a.get("date", ""), a.get("time", ""), a.get("reason", ""),
         )
+
+        if result.get("success"):
+            self._booking_pending.clear()
         self._consume("book", phone, result)
         return result
 
