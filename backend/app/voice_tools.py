@@ -10,6 +10,11 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.llm_service import FunctionCallParams
 
 from app.tools import appointments as appt
+from app.phone_utils import (
+    normalize_phone,
+    normalize_transcript,
+    spoken_phone,
+)
 
 MUTATING = {"book_appointment", "cancel_appointment", "reschedule_appointment"}
 
@@ -140,7 +145,7 @@ class Toolbox:
 
     # ---- phone confirmation gate -------------------------------------
     def _gate(self, action: str, phone_raw: str, confirmed) -> dict | None:
-        phone = appt._clean_phone(phone_raw)
+        phone = normalize_phone(phone_raw)
         if not phone:
             return {"success": False, "error": "A valid 10-digit phone number is required. Ask the patient to repeat it."}
         key = (action, phone)
@@ -156,8 +161,9 @@ class Toolbox:
             "success": False,
             "confirmation_required": True,
             "phone_to_read_back": " ".join(phone),
+            "phone_spoken_format": spoken_phone(phone),
             "instruction": (
-                "Do not proceed yet. Read these digits back to the patient slowly, "
+                "Do not proceed yet. Speak phone_spoken_format exactly as provided. "
                 "in groups, then ask 'Is that correct?'. Wait for their answer. "
                 "Only if they say yes, call this tool again with phone_confirmed=true."
             ),
@@ -165,7 +171,7 @@ class Toolbox:
 
     def _consume(self, action: str, phone_raw: str, result: dict) -> None:
         if result.get("success"):
-            phone = appt._clean_phone(phone_raw)
+            phone = normalize_phone(phone_raw)
             self._ok.discard((action, phone))
             self._pending.pop((action, phone), None)
 
@@ -182,7 +188,7 @@ class Toolbox:
         return await appt.find_appointments(a.get("patient_phone", ""))
 
     async def book_appointment(self, a: dict) -> dict:
-        phone = a.get("patient_phone", "")
+        phone = normalize_phone(a.get("patient_phone", "")) or ""
         name = (a.get("patient_name") or "").strip()
 
         def normalize(value):
@@ -244,7 +250,7 @@ class Toolbox:
         return result
 
     async def cancel_appointment(self, a: dict) -> dict:
-        phone = a.get("patient_phone", "")
+        phone = normalize_phone(a.get("patient_phone", "")) or ""
         blocked = self._gate("cancel", phone, a.get("phone_confirmed"))
         if blocked:
             return blocked
@@ -257,7 +263,7 @@ class Toolbox:
         return result
 
     async def reschedule_appointment(self, a: dict) -> dict:
-        phone = a.get("patient_phone", "")
+        phone = normalize_phone(a.get("patient_phone", "")) or ""
         blocked = self._gate("reschedule", phone, a.get("phone_confirmed"))
         if blocked:
             return blocked
