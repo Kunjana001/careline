@@ -14,3 +14,8 @@ app.add_middleware(
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "app": "careline"}
+
+
+from app.dashboard import router as dashboard_router
+
+app.include_router(dashboard_router)
